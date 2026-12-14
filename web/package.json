@@ -1,0 +1,9 @@
+{
+  "name": "ytmusic-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "zig build web",
+    "start": "zig build web && node server.mjs"
+  }
+}

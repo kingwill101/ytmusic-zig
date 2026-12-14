@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ytmusic — web (wasm)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>YouTube Music search <span id="version"></span></h1>
+  <p class="note">Runs the Zig <code>ytmusic</code> library compiled to wasm32-wasi;
+  HTTP goes through the page's <code>ytm_fetch</code> host import, proxied via the
+  dev server's built-in CORS proxy at <code>/proxy/</code> (Google sends no CORS
+  headers). Serving the page elsewhere? Pass <code>?proxy=&lt;prefix&gt;</code> with your own.</p>
+  <form id="search-form">
+    <input id="query" type="search" placeholder="Search songs (e.g. daft punk)" autocomplete="off">
+    <button type="submit">Search</button>
+  </form>
+  <p id="status" role="status">Loading wasm module…</p>
+  <ul id="results"></ul>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
