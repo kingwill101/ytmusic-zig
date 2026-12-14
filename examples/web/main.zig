@@ -19,10 +19,6 @@ var result_len: usize = 0;
 /// the exports below).
 pub fn main() void {}
 
-export fn ytm_version() [*:0] const u8 {
-    return "ytmusic-zig web (wasm32-wasi)";
-}
-
 fn getApi() !*ytmusic.client.YtMusic {
     if (api) |a| return a;
     const a = try ytmusic.client.YtMusic.anonymous(std.heap.page_allocator, threaded.io());

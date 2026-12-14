@@ -1,0 +1,275 @@
+/// YouTube Music client (InnerTube API) over the Zig ytmusic library.
+///
+/// Create a client with [YtMusic.anonymous] or [YtMusic.withCookies],
+/// call search methods, and let the finalizer (or [YtMusic.close])
+/// release the native handle.
+library;
+
+import 'dart:convert';
+import 'dart:ffi' as ffi;
+
+import 'package:ffi/ffi.dart' as pkgffi;
+
+import 'ytmusic_ffi.dart' as native;
+
+/// Thrown when a native call fails; [message] carries the Zig-side
+/// last-error text when available.
+class YtMusicException implements Exception {
+  YtMusicException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'YtMusicException: $message';
+}
+
+/// A linked artist credit on a track/album.
+class Artist {
+  const Artist({required this.name, this.id, this.channel = false});
+
+  final String name;
+  final String? id;
+
+  /// True when the credit links to a plain YouTube channel, not an
+  /// artist page (covers, edits, reactions).
+  final bool channel;
+
+  factory Artist.fromJson(Map<String, dynamic> json) => Artist(
+    name: json['name'] as String? ?? '',
+    id: json['id'] as String?,
+    channel: json['channel'] == true,
+  );
+
+  @override
+  String toString() => name;
+}
+
+/// An album reference (on a track) or a full album (search result).
+class Album {
+  const Album({
+    required this.title,
+    this.id,
+    this.browseId,
+    this.playlistId,
+    this.artists = const [],
+    this.year,
+    this.trackCount,
+  });
+
+  final String title;
+
+  /// Playlist id when used as a track's album reference.
+  final String? id;
+  final String? browseId;
+  final String? playlistId;
+  final List<Artist> artists;
+  final int? year;
+  final int? trackCount;
+
+  factory Album.fromTrackJson(Map<String, dynamic> json) => Album(
+    title: json['name'] as String? ?? '',
+    id: json['id'] as String?,
+  );
+
+  factory Album.fromJson(Map<String, dynamic> json) => Album(
+    title: json['title'] as String? ?? '',
+    browseId: json['browse_id'] as String?,
+    playlistId: json['playlist_id'] as String?,
+    artists: _artistsFromJson(json['artists']),
+    year: (json['year'] as num?)?.toInt(),
+    trackCount: (json['track_count'] as num?)?.toInt(),
+  );
+
+  @override
+  String toString() => title;
+}
+
+/// A playlist search result.
+class Playlist {
+  const Playlist({
+    required this.id,
+    required this.title,
+    this.author,
+    this.owned = false,
+    this.isPublic,
+    this.trackCount,
+  });
+
+  final String id;
+  final String title;
+  final String? author;
+  final bool owned;
+  final bool? isPublic;
+  final int? trackCount;
+
+  factory Playlist.fromJson(Map<String, dynamic> json) => Playlist(
+    id: json['id'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    author: json['author'] as String?,
+    owned: json['owned'] == true,
+    isPublic: json['public'] as bool?,
+    trackCount: (json['track_count'] as num?)?.toInt(),
+  );
+
+  @override
+  String toString() => title;
+}
+
+/// A song/video search result.
+class Track {
+  const Track({
+    required this.title,
+    this.videoId,
+    this.artists = const [],
+    this.album,
+    this.durationMs,
+    this.explicit = false,
+    this.kind = 'song',
+  });
+
+  final String? videoId;
+  final String title;
+  final List<Artist> artists;
+  final Album? album;
+
+  /// Duration in milliseconds (the `duration` JSON key), when known.
+  final int? durationMs;
+  final bool explicit;
+
+  /// `song` or `video`.
+  final String kind;
+
+  factory Track.fromJson(Map<String, dynamic> json) => Track(
+    videoId: json['video_id'] as String?,
+    title: json['title'] as String? ?? '',
+    artists: _artistsFromJson(json['artists']),
+    album: json['album'] is Map<String, dynamic>
+        ? Album.fromTrackJson(json['album'] as Map<String, dynamic>)
+        : null,
+    durationMs: (json['duration'] as num?)?.toInt(),
+    explicit: json['explicit'] == true,
+    kind: json['kind'] as String? ?? 'song',
+  );
+
+  @override
+  String toString() => title;
+}
+
+List<Artist> _artistsFromJson(Object? value) {
+  if (value is! List) return const [];
+  return value
+      .whereType<Map<String, dynamic>>()
+      .map(Artist.fromJson)
+      .toList(growable: false);
+}
+
+/// A YouTube Music client. All calls are synchronous and block the
+/// calling isolate while the native library works.
+class YtMusic implements ffi.Finalizable {
+  YtMusic._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
+
+  final ffi.Pointer<ffi.Void> _handle;
+  bool _closed = false;
+
+  static final ffi.NativeFinalizer _finalizer = _createFinalizer();
+
+  static ffi.NativeFinalizer _createFinalizer() {
+    final ffi.Pointer<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>
+    ptr = ffi.Native.addressOf(native.ytm_destroy);
+    return ffi.NativeFinalizer(ptr.cast());
+  }
+
+  /// The native library version string.
+  static String get version => native.ytm_version().toDartString();
+
+  /// Creates a signed-out client.
+  factory YtMusic.anonymous() {
+    final handle = native.ytm_anonymous_create();
+    if (handle == ffi.nullptr) {
+      throw YtMusicException('failed to create anonymous client');
+    }
+    return YtMusic._(handle);
+  }
+
+  /// Creates a signed-in client from a `Cookie` header value.
+  factory YtMusic.withCookies(String cookies) {
+    final ptr = cookies.toNativeUtf8();
+    try {
+      final handle = native.ytm_with_cookies_create(ptr);
+      if (handle == ffi.nullptr) {
+        throw YtMusicException('failed to create client from cookies');
+      }
+      return YtMusic._(handle);
+    } finally {
+      pkgffi.calloc.free(ptr);
+    }
+  }
+
+  /// The message behind the last failure on this client, if any.
+  String get lastError {
+    final ptr = native.ytm_last_error(_handle);
+    try {
+      return ptr.toDartString();
+    } finally {
+      native.ytm_free_str(ptr);
+    }
+  }
+
+  /// Searches songs matching [query].
+  List<Track> searchSongs(String query) =>
+      _search(query, native.ytm_search_songs, Track.fromJson);
+
+  /// Searches albums matching [query].
+  List<Album> searchAlbums(String query) =>
+      _search(query, native.ytm_search_albums, Album.fromJson);
+
+  /// Searches playlists matching [query].
+  List<Playlist> searchPlaylists(String query) =>
+      _search(query, native.ytm_search_playlists, Playlist.fromJson);
+
+  List<T> _search<T>(
+    String query,
+    ffi.Pointer<pkgffi.Utf8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<pkgffi.Utf8>)
+    fn,
+    T Function(Map<String, dynamic>) fromJson,
+  ) {
+    _ensureOpen();
+    final queryPtr = query.toNativeUtf8();
+    ffi.Pointer<pkgffi.Utf8> result;
+    try {
+      result = fn(_handle, queryPtr);
+    } finally {
+      pkgffi.calloc.free(queryPtr);
+    }
+    if (result == ffi.nullptr) {
+      final error = lastError;
+      throw YtMusicException(error.isEmpty ? 'search failed' : error);
+    }
+    try {
+      final decoded = jsonDecode(result.toDartString());
+      if (decoded is! List) {
+        throw YtMusicException('unexpected search response shape');
+      }
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(fromJson)
+          .toList(growable: false);
+    } finally {
+      native.ytm_free_str(result);
+    }
+  }
+
+  /// Releases the native handle now instead of at GC time.
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _finalizer.detach(this);
+    native.ytm_destroy(_handle);
+  }
+
+  void _ensureOpen() {
+    if (_closed) throw StateError('YtMusic client is closed');
+  }
+}

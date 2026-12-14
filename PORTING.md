@@ -137,7 +137,7 @@ for the public surface, so callers keep the same shape (`api.album(id)`).
 - [x] 9 client — [x] 10 stream — [x] 11 player — [x] 12 browse — [x] 13 search
 - [x] 14 radio — [x] 15 history — [x] 16 mutate — [x] 17 library
 - [x] 18 lib — [x] 19 probe (live: search, stream download, open streaming verified)
-- Final: native `zig build test` = 72 pass, 2 skip (74 total; incl. CA-bundle and persistCookies-path tests added for mobile). Same suite passes under wasm32-wasi/wasmer. Rust baseline was 37 pass + 2 ignored-live.
+- Final: native `zig build test` = 73 pass, 2 skip (75 total; incl. CA-bundle and persistCookies-path tests added for mobile). Same suite passes under wasm32-wasi/wasmer. Rust baseline was 37 pass + 2 ignored-live.
 
 ## Platform targets (web / Android / iOS)
 
@@ -153,12 +153,13 @@ objects solely there).
 
 - **Android (aarch64-linux-android): builds and codegens clean.**
   `zig build -Dtarget=aarch64-linux-android -Dndk=$HOME/Android/Sdk/ndk/28.2.13676358`
-  exits 0. Zig's library archive contains an essentially empty zcu
-  (no exported symbols), so apps either `@import` the Zig sources
-  (works today, as probe does) or need a future C-ABI shim
-  (`export fn` entry points) to link the `.a` from NDK/CMake.
-  Full-module codegen for the target was verified via the test
-  binary (only the expected "unable to provide libc" link failure).
+  exits 0. Zig's library archive alone had an essentially empty zcu
+  (no exported symbols); the C-ABI shim now supplies them
+  (`src/capi.zig`, `-Dlinkage=dynamic`): zig compiles a PIC static
+  archive against the NDK headers and NDK clang links the bionic
+  `.so` with `--whole-archive` (zig 0.16 cannot provide Android's
+  libc). Verified end-to-end through the Dart hook inside a Flutter
+  build (below).
   CA roots: `util.installCaBundle` tries the OS store first
   (Android: `/system/etc/security/cacerts` via rescanLinux) and
   falls back to the embedded bundle (below). File paths have no
@@ -220,3 +221,30 @@ objects solely there).
   the pre-populated bundle instead of rescanning (the bundle is
   then pinned for the client's lifetime, as after std's own first
   rescan).
+- **Dart package (repo root): implemented and verified on
+  Linux/Android.** `pubspec.yaml` + `hook/build.dart` use
+  `native_toolchain_zig`'s `ZigBuilder` (zigDir = repo root,
+  `-Dlinkage=dynamic`, ReleaseFast); the hook computes and passes
+  `-Dndk=` / `-Dios-sysroot=` by autodetecting the same SDKs
+  build.zig looks for. `src/capi.zig` is the C ABI: `ytm_version`,
+  `ytm_alloc`/`ytm_free`/`ytm_free_str`, `ytm_anonymous_create`,
+  `ytm_with_cookies_create`, `ytm_destroy`, `ytm_last_error`, and
+  the three `ytm_search_*` returning NUL-terminated JSON (models
+  `toValue`); `src/lib.zig` force-references the exports so the
+  linker keeps them. `lib/ytmusic_ffi.dart` is hand-written
+  (native_toolchain_zig's bindings generator dumps symbols with
+  `std.process.argsAlloc`, removed in Zig 0.16 — regenerate later);
+  `lib/ytmusic.dart` wraps it (`YtMusic.anonymous()` /
+  `withCookies`, `searchSongs/Albums/Playlists`, `Track`/`Album`/
+  `Playlist`/`Artist`, `YtMusicException`, a `NativeFinalizer`
+  detached with `detach: this`). Verified: `dart test` 2/2 (incl.
+  live search), `dart analyze` clean, `dart run
+  example/search.dart "daft punk"` returns 40 tracks on Linux;
+  cross dynamic builds checked for windows-x64 (.dll),
+  macos-arm64 (.dylib), linux-arm64, and Android; a Flutter debug
+  build produced `libytmusic.so` for armeabi-v7a (the
+  `.androideabi` ABI — build.zig's ABI checks cover both `.android`
+  and `.androideabi`), arm64-v8a, and x86_64 with all `ytm_*`
+  exports (the final APK zip failed only on a full `/tmp` on the
+  build host). iOS remains unverified from this Linux host: the
+  hook's sysroot autodetect needs macOS + Xcode.

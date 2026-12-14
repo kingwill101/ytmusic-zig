@@ -49,6 +49,27 @@ The probe is a small CLI (port of `examples/probe.rs`):
 TLS roots: the OS certificate store when readable, otherwise the
 vendored bundle in `assets/ca-certificates.pem`.
 
+## Dart package
+
+The repo root is also a Dart package (`pubspec.yaml`) wrapping the
+Zig library through the C ABI in `src/capi.zig`. The build hook
+(`hook/build.dart`) uses `native_toolchain_zig` to compile the Zig
+sources per platform; `lib/ytmusic.dart` is the typed Dart API
+(`YtMusic.anonymous()` / `YtMusic.withCookies(...)`, `searchSongs`,
+`searchAlbums`, `searchPlaylists`).
+
+```sh
+dart test
+dart run example/search.dart "daft punk"
+```
+
+Verified: Linux desktop (live search) and Android — the hook builds
+`libytmusic.so` for armeabi-v7a, arm64-v8a, and x86_64 inside a
+Flutter debug APK build (all `ytm_*` exports present). Windows and
+macOS toolchains are wired the same way. iOS needs a Mac with Xcode
+(the hook autodetects the SDK sysroot); not yet verified. See
+[PORTING.md](PORTING.md) for details.
+
 ## Layout
 
 - `src/` — the library (one module per original Rust file, plus

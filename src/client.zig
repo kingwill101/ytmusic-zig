@@ -194,19 +194,8 @@ var resp_body_len: usize = 0;
 var resp_headers: [*]u8 = undefined;
 var resp_headers_len: usize = 0;
 
-/// Allocator for JS-held buffers crossing the boundary. Exported for
-/// the host page (also used for ytm_search results).
-export fn ytm_alloc(len: usize) ?[*]u8 {
-    const p = std.c.malloc(len) orelse return null;
-    return @ptrCast(p);
-}
-
-/// Frees a buffer previously returned by ytm_alloc / ytm_search.
-export fn ytm_free(ptr: [*]u8) void {
-    std.c.free(ptr);
-}
-
 /// JS reports the fetch response here (called from inside ytm_fetch).
+/// (ytm_alloc/ytm_free for JS-held buffers live in capi.zig.)
 export fn ytm_setResponse(status: u16, body_ptr: [*]u8, body_len: usize, headers_ptr: [*]u8, headers_len: usize) void {
     resp_status = status;
     resp_body = body_ptr;

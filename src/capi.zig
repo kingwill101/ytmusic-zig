@@ -1,0 +1,134 @@
+//! C ABI for FFI hosts (Dart via native_toolchain_zig, other embedding
+//! languages). String results are NUL-terminated, allocated with the
+//! page allocator, and must be freed with `ytm_free_str`. Handles are
+//! opaque `*YtMusic` pointers from `ytm_anonymous_create` /
+//! `ytm_with_cookies_create`, released with `ytm_destroy`.
+//!
+//! The wasm demo's JS host also uses `ytm_alloc`/`ytm_free` here for
+//! response buffers (see web/app.js); `ytm_setResponse` itself stays
+//! with the host-fetch transport in client.zig.
+
+const std = @import("std");
+const client = @import("client.zig");
+const nav = @import("nav.zig");
+const search = @import("search.zig");
+
+const Allocator = std.mem.Allocator;
+const Value = nav.Value;
+
+var threaded: std.Io.Threaded = undefined;
+/// 0 = uninitialized, 1 = initializing, 2 = ready.
+var threaded_state: std.atomic.Value(u8) = .init(0);
+
+fn io() std.Io {
+    if (threaded_state.load(.acquire) == 2) return threaded.io();
+    if (threaded_state.cmpxchgWeak(0, 1, .acq_rel, .acquire) == null) {
+        // Infallible; degrades to single-threaded on wasm targets
+        // where `builtin.single_threaded` holds.
+        threaded = .init(std.heap.page_allocator, .{});
+        threaded_state.store(2, .release);
+    } else {
+        while (threaded_state.load(.acquire) != 2) std.Thread.yield() catch {};
+    }
+    return threaded.io();
+}
+
+fn dupeZ(text: []const u8) Allocator.Error![*:0]u8 {
+    const out = try std.heap.page_allocator.alloc(u8, text.len + 1);
+    @memcpy(out[0..text.len], text);
+    out[text.len] = 0;
+    return @ptrCast(out.ptr);
+}
+
+fn valueJson(a: Allocator, value: Value) Allocator.Error![]u8 {
+    var buf: std.ArrayList(u8) = .empty;
+    errdefer buf.deinit(a);
+    try buf.print(a, "{f}", .{std.json.fmt(value, .{})});
+    return buf.toOwnedSlice(a);
+}
+
+pub export fn ytm_version() [*:0] const u8 {
+    return "ytmusic-zig 0.1.0";
+}
+
+/// Allocator for host-held buffers crossing the boundary (libc
+/// malloc). Paired with `ytm_free`.
+pub export fn ytm_alloc(len: usize) ?[*]u8 {
+    const p = std.c.malloc(len) orelse return null;
+    return @ptrCast(p);
+}
+
+/// Frees a buffer from `ytm_alloc`.
+pub export fn ytm_free(ptr: [*]u8) void {
+    std.c.free(ptr);
+}
+
+/// Frees a string returned by this API (search results, last error).
+pub export fn ytm_free_str(ptr: [*:0]u8) void {
+    var len: usize = 0;
+    while (ptr[len] != 0) len += 1;
+    std.heap.page_allocator.free(ptr[0 .. len + 1]);
+}
+
+/// Creates an anonymous (signed-out) client. Null on failure.
+pub export fn ytm_anonymous_create() ?*client.YtMusic {
+    return client.YtMusic.anonymous(std.heap.page_allocator, io()) catch null;
+}
+
+/// Creates a signed-in client from a `Cookie` header value.
+pub export fn ytm_with_cookies_create(cookies: [*:0]const u8) ?*client.YtMusic {
+    return client.YtMusic.withCookies(std.heap.page_allocator, io(), std.mem.span(cookies)) catch null;
+}
+
+/// Releases a client from `ytm_*_create`.
+pub export fn ytm_destroy(handle: *client.YtMusic) void {
+    handle.deinit();
+}
+
+/// The message behind the handle's last failure ("" if none).
+/// Caller owns the result; free with `ytm_free_str`.
+pub export fn ytm_last_error(handle: *client.YtMusic) [*:0]u8 {
+    const text = handle.lastError() orelse "";
+    return dupeZ(text) catch blk: {
+        const empty = std.heap.page_allocator.alloc(u8, 1) catch unreachable;
+        empty[0] = 0;
+        break :blk @ptrCast(empty.ptr);
+    };
+}
+
+fn searchToJson(handle: *client.YtMusic, query: []const u8, comptime listFn: anytype) ?[*:0]u8 {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const items = listFn(handle, a, query) catch return null;
+    var arr = nav.makeArr(a);
+    for (items) |*item| arr.append(item.toValue(a) catch return null) catch return null;
+    const json = valueJson(a, .{ .array = arr }) catch return null;
+    return dupeZ(json) catch return null;
+}
+
+/// Searches songs; returns a JSON array of track objects
+/// (models.Track.toValue shape), or null on failure (see
+/// ytm_last_error). Caller frees with `ytm_free_str`.
+pub export fn ytm_search_songs(handle: *client.YtMusic, query: [*:0]const u8) ?[*:0]u8 {
+    return searchToJson(handle, std.mem.span(query), search.searchSongs);
+}
+
+/// Searches albums; same contract as `ytm_search_songs`.
+pub export fn ytm_search_albums(handle: *client.YtMusic, query: [*:0]const u8) ?[*:0]u8 {
+    return searchToJson(handle, std.mem.span(query), search.searchAlbums);
+}
+
+/// Searches playlists; same contract as `ytm_search_songs`.
+pub export fn ytm_search_playlists(handle: *client.YtMusic, query: [*:0]const u8) ?[*:0]u8 {
+    return searchToJson(handle, std.mem.span(query), search.searchPlaylists);
+}
+
+test "capi version and handle lifecycle" {
+    try std.testing.expectEqualStrings("ytmusic-zig 0.1.0", std.mem.span(ytm_version()));
+    const handle = ytm_anonymous_create() orelse return error.TestUnexpectedResult;
+    defer ytm_destroy(handle);
+    const err = ytm_last_error(handle);
+    defer ytm_free_str(err);
+    try std.testing.expectEqualStrings("", std.mem.span(err));
+}

@@ -90,8 +90,9 @@ pub fn main(init: std.process.Init) !void {
     const alloc = init.arena.allocator();
     const io = init.io;
     var args_list: std.ArrayList([]const u8) = .empty;
-    var args_it = init.minimal.args.iterate();
-    while (args_it.next()) |arg| try args_list.append(alloc, arg);
+    var args_it = try std.process.Args.Iterator.initAllocator(init.minimal.args, alloc);
+    defer args_it.deinit();
+    while (args_it.next()) |arg| try args_list.append(alloc, try alloc.dupe(u8, arg));
     const args = args_list.items;
     const command: []const u8 = if (args.len > 1) args[1] else "";
     const argument: []const u8 = if (args.len > 2) args[2] else "";

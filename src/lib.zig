@@ -20,6 +20,24 @@ pub const radio = @import("radio.zig");
 pub const history = @import("history.zig");
 pub const mutate = @import("mutate.zig");
 pub const library = @import("library.zig");
+pub const capi = @import("capi.zig");
+
+// Force analysis of the C ABI entry points in every compilation that
+// includes this root (dynamic libraries and the wasm build export
+// them; a purely lazy reference graph would drop them).
+comptime {
+    _ = capi.ytm_version;
+    _ = capi.ytm_alloc;
+    _ = capi.ytm_free;
+    _ = capi.ytm_free_str;
+    _ = capi.ytm_anonymous_create;
+    _ = capi.ytm_with_cookies_create;
+    _ = capi.ytm_destroy;
+    _ = capi.ytm_last_error;
+    _ = capi.ytm_search_songs;
+    _ = capi.ytm_search_albums;
+    _ = capi.ytm_search_playlists;
+}
 
 test {
     std.testing.refAllDecls(@This());
@@ -40,4 +58,5 @@ test {
     _ = history;
     _ = mutate;
     _ = library;
+    _ = capi;
 }
