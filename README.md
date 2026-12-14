@@ -1,0 +1,65 @@
+# ytmusic (Zig)
+
+A mechanical Zig port of the Rust `ytmusic` crate — a YouTube Music
+client for the InnerTube API. Same file layout and behavior as the
+Rust original (`src/<name>.rs` → `src/<name>.zig`), with dependencies
+replaced by Zig 0.16 stdlib equivalents and the vendored bellard
+QuickJS C engine (the same engine rquickjs embeds) for player
+deobfuscation. See [PORTING.md](PORTING.md) for the file-by-file
+mapping, design decisions, and known deviations.
+
+## Features
+
+- Search (songs, albums, playlists, videos), browse, radio, history,
+  library, and playlist mutation APIs
+- Anonymous and cookie-based signed-in clients (SAPISID hashing,
+  cookie persistence)
+- Player deobfuscation: solver thread running preprocessed player
+  scripts in vendored QuickJS, with on-disk bundle caching
+- Proof-of-origin (PO) token minting via a pluggable minter vtable
+- Audio format selection and parallel-range streaming downloads
+
+## Build and test
+
+Requires Zig 0.16.
+
+```sh
+zig build test   # unit tests (offline; set YTMUSIC_LIVE=1 for live tests)
+zig build        # library + probe example
+```
+
+The probe is a small CLI (port of `examples/probe.rs`):
+
+```sh
+./zig-out/bin/probe search "daft punk"
+./zig-out/bin/probe stream ytmusic           # download a track
+./zig-out/bin/probe open <videoId>           # stream-playback info
+```
+
+## Platforms
+
+- **Linux/macOS (native):** primary target; tested.
+- **Android:** `zig build -Dtarget=aarch64-linux-android -Dndk=<ndk-path>`
+  produces `libytmusic.a`.
+- **iOS:** `-Dios-sysroot=<sdk-path>` option wired; needs macOS + Xcode.
+- **Web:** `zig build web` builds `web/ytmusic.wasm`; see
+  [web/README.md](web/README.md) for the browser demo (the dev server
+  proxies requests, since Google sends no CORS headers).
+
+TLS roots: the OS certificate store when readable, otherwise the
+vendored bundle in `assets/ca-certificates.pem`.
+
+## Layout
+
+- `src/` — the library (one module per original Rust file, plus
+  `qjs.zig` QuickJS glue)
+- `vendor/quickjs/` — vendored QuickJS C sources (see its `LICENSE`)
+- `assets/js/` — solver/prelude JS, embedded at compile time via
+  symlinks in `src/`
+- `examples/probe.zig`, `examples/web/` — CLI and browser entry points
+- `web/` — browser demo (`npm start`)
+
+## License
+
+GPL-3.0 — see [COPYING](COPYING). Vendored QuickJS is under its own
+license in `vendor/quickjs/LICENSE`.
