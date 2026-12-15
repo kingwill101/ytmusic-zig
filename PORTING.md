@@ -221,20 +221,31 @@ objects solely there).
   the pre-populated bundle instead of rescanning (the bundle is
   then pinned for the client's lifetime, as after std's own first
   rescan).
-- **Dart package (repo root): implemented and verified on
-  Linux/Android.** `pubspec.yaml` + `hook/build.dart` use
-  `native_toolchain_zig`'s `ZigBuilder` (zigDir = repo root,
-  `-Dlinkage=dynamic`, ReleaseFast); the hook computes and passes
+- **Dart package (`dart/`): implemented and verified on
+  Linux/Android.** `dart/pubspec.yaml` + `dart/hook/build.dart`
+  use `native_toolchain_zig`'s `ZigBuilder` with `zigDir: 'zig'`
+  (`-Dlinkage=dynamic`, ReleaseFast); the hook computes and passes
   `-Dndk=` / `-Dios-sysroot=` by autodetecting the same SDKs
-  build.zig looks for. `src/capi.zig` is the C ABI: `ytm_version`,
+  build.zig looks for. `dart/zig/` is a thin wrapper zig project:
+  its `build.zig.zon` takes this repo as a path dependency
+  (`.ytmusic = .{ .path = "../.." }`) and its `build.zig` forwards
+  target/optimize/linkage/SDK options to the ytmusic build,
+  installing the library into the hook's prefix — via
+  `dep.artifact("ytmusic")` where one is registered, or, on
+  Android dynamic (where ytmusic links the .so itself and
+  registers no artifact), by running the dependency's install
+  step and copying the .so across. The hook also registers the
+  ytmusic sources (`src/`, `assets/`, `vendor/quickjs/`,
+  `build.zig*`) as hook dependencies, since ZigBuilder only
+  tracks the wrapper's own zon `paths`. `src/capi.zig` is the C ABI: `ytm_version`,
   `ytm_alloc`/`ytm_free`/`ytm_free_str`, `ytm_anonymous_create`,
   `ytm_with_cookies_create`, `ytm_destroy`, `ytm_last_error`, and
   the three `ytm_search_*` returning NUL-terminated JSON (models
   `toValue`); `src/lib.zig` force-references the exports so the
-  linker keeps them. `lib/ytmusic_ffi.dart` is hand-written
+  linker keeps them. `dart/lib/ytmusic_ffi.dart` is hand-written
   (native_toolchain_zig's bindings generator dumps symbols with
   `std.process.argsAlloc`, removed in Zig 0.16 — regenerate later);
-  `lib/ytmusic.dart` wraps it (`YtMusic.anonymous()` /
+  `dart/lib/ytmusic.dart` wraps it (`YtMusic.anonymous()` /
   `withCookies`, `searchSongs/Albums/Playlists`, `Track`/`Album`/
   `Playlist`/`Artist`, `YtMusicException`, a `NativeFinalizer`
   detached with `detach: this`). Verified: `dart test` 2/2 (incl.
@@ -246,5 +257,10 @@ objects solely there).
   `.androideabi` ABI — build.zig's ABI checks cover both `.android`
   and `.androideabi`), arm64-v8a, and x86_64 with all `ytm_*`
   exports (the final APK zip failed only on a full `/tmp` on the
-  build host). iOS remains unverified from this Linux host: the
+  build host). After the move into `dart/`, the wrapper was
+  verified directly: `zig build install -Dlinkage=dynamic` in
+  `dart/zig/` produces `libytmusic.so` natively and for
+  `aarch64-linux-android` and `arm-linux-androideabi` (with `-Dndk`),
+  and `dart test` / the example pass on Linux through the hook.
+  iOS remains unverified from this Linux host: the
   hook's sysroot autodetect needs macOS + Xcode.

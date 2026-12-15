@@ -51,14 +51,18 @@ vendored bundle in `assets/ca-certificates.pem`.
 
 ## Dart package
 
-The repo root is also a Dart package (`pubspec.yaml`) wrapping the
-Zig library through the C ABI in `src/capi.zig`. The build hook
-(`hook/build.dart`) uses `native_toolchain_zig` to compile the Zig
-sources per platform; `lib/ytmusic.dart` is the typed Dart API
+The `dart/` directory is a Dart package wrapping the Zig library
+through the C ABI in `src/capi.zig`. Its build hook
+(`dart/hook/build.dart`) uses `native_toolchain_zig` with
+`zigDir: 'zig'`: `dart/zig/` is a thin wrapper project whose
+`build.zig.zon` depends on this repo's ytmusic package by path and
+whose `build.zig` forwards the hook's target/linkage/SDK options
+to it. `dart/lib/ytmusic.dart` is the typed Dart API
 (`YtMusic.anonymous()` / `YtMusic.withCookies(...)`, `searchSongs`,
 `searchAlbums`, `searchPlaylists`).
 
 ```sh
+cd dart
 dart test
 dart run example/search.dart "daft punk"
 ```
@@ -79,6 +83,8 @@ macOS toolchains are wired the same way. iOS needs a Mac with Xcode
   symlinks in `src/`
 - `examples/probe.zig`, `examples/web/` — CLI and browser entry points
 - `web/` — browser demo (`npm start`)
+- `dart/` — Dart package (pubspec, hook, FFI bindings); `dart/zig/`
+  is a wrapper zig project depending on this package via `zig.zon`
 
 ## License
 

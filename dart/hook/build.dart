@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 import 'package:native_toolchain_zig/native_toolchain_zig.dart';
+import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> arguments) async {
   await build(arguments, (input, output) async {
@@ -25,12 +26,36 @@ Future<void> main(List<String> arguments) async {
     }
     await ZigBuilder(
       assetName: 'ytmusic_ffi.dart',
-      zigDir: '.',
+      // zig/ is a thin wrapper project that depends on the ytmusic
+      // package in the repo root via zig.zon (see zig/build.zig.zon).
+      zigDir: 'zig',
       libraryName: 'ytmusic',
       optimization: Optimization.releaseFast,
       extraArguments: extraArguments,
     ).run(input: input, output: output);
+    addYtmusicSourceDependencies(output.dependencies);
   });
+}
+
+/// The zig/ wrapper depends on the ytmusic package in the repo
+/// root via a zig.zon path dependency, so ZigBuilder's own
+/// dependency tracking (which only sees zig/'s zon `paths`) would
+/// miss edits to the ytmusic sources. Register them explicitly so
+/// the hook reruns when they change.
+void addYtmusicSourceDependencies(HookOutputDependenciesBuilder dependencies) {
+  // hook/build.dart -> dart/ -> repo root.
+  final repoRoot = File(Platform.script.toFilePath()).parent.parent.parent;
+  for (final rel in ['src', 'assets', 'vendor/quickjs']) {
+    final dir = Directory(p.join(repoRoot.path, rel));
+    if (!dir.existsSync()) continue;
+    for (final entity in dir.listSync(recursive: true)) {
+      if (entity is File) dependencies.add(entity.uri);
+    }
+  }
+  for (final rel in ['build.zig', 'build.zig.zon']) {
+    final file = File(p.join(repoRoot.path, rel));
+    if (file.existsSync()) dependencies.add(file.uri);
+  }
 }
 
 /// Finds the newest Android NDK under the usual SDK locations

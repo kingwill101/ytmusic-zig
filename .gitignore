@@ -1,5 +1,3 @@
 .zig-cache/
 zig-out/
 /web/ytmusic.wasm
-.dart_tool/
-.tmp-dart/
