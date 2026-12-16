@@ -11,6 +11,7 @@
 const std = @import("std");
 const client = @import("client.zig");
 const nav = @import("nav.zig");
+const player = @import("player.zig");
 const search = @import("search.zig");
 
 const Allocator = std.mem.Allocator;
@@ -122,6 +123,29 @@ pub export fn ytm_search_albums(handle: *client.YtMusic, query: [*:0]const u8) ?
 /// Searches playlists; same contract as `ytm_search_songs`.
 pub export fn ytm_search_playlists(handle: *client.YtMusic, query: [*:0]const u8) ?[*:0]u8 {
     return searchToJson(handle, std.mem.span(query), search.searchPlaylists);
+}
+
+/// Resolves the best audio format for a video; returns a JSON object
+/// (models.AudioFormat fields: itag, url, mime, codec, bitrate,
+/// duration_ms, content_length, loudness_db, user_agent), or null on
+/// failure (see ytm_last_error). Caller frees with `ytm_free_str`.
+pub export fn ytm_best_audio(handle: *client.YtMusic, video_id: [*:0]const u8) ?[*:0]u8 {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const format = player.bestAudio(handle, a, std.mem.span(video_id)) catch return null;
+    var obj = nav.makeObj(a) catch return null;
+    nav.setU64(a, &obj, "itag", format.itag) catch return null;
+    nav.setStr(a, &obj, "url", format.url) catch return null;
+    nav.setStr(a, &obj, "mime", format.mime) catch return null;
+    nav.setStr(a, &obj, "codec", format.codec) catch return null;
+    nav.setU64(a, &obj, "bitrate", format.bitrate) catch return null;
+    nav.setOptU64(a, &obj, "duration_ms", format.duration_ms) catch return null;
+    nav.setOptU64(a, &obj, "content_length", format.content_length) catch return null;
+    nav.set(a, &obj, "loudness_db", if (format.loudness_db) |db| Value{ .float = @floatCast(db) } else Value.null) catch return null;
+    nav.setStr(a, &obj, "user_agent", format.user_agent) catch return null;
+    const json = valueJson(a, .{ .object = obj }) catch return null;
+    return dupeZ(json) catch return null;
 }
 
 test "capi version and handle lifecycle" {

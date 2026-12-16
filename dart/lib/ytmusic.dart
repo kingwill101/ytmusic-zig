@@ -155,6 +155,46 @@ class Track {
   String toString() => title;
 }
 
+/// A resolved audio stream for a video (models.AudioFormat on the Zig
+/// side). [url] is signature- and n-parameter-decoded by the native
+/// library; play it with [userAgent] as the `User-Agent` header.
+class AudioStreamInfo {
+  const AudioStreamInfo({
+    required this.itag,
+    required this.url,
+    required this.mime,
+    required this.codec,
+    required this.bitrate,
+    this.durationMs,
+    this.contentLength,
+    this.loudnessDb,
+    required this.userAgent,
+  });
+
+  final int itag;
+  final String url;
+  final String mime;
+  final String codec;
+  final int bitrate;
+  final int? durationMs;
+  final int? contentLength;
+  final double? loudnessDb;
+  final String userAgent;
+
+  factory AudioStreamInfo.fromJson(Map<String, dynamic> json) =>
+      AudioStreamInfo(
+        itag: (json['itag'] as num?)?.toInt() ?? 0,
+        url: json['url'] as String? ?? '',
+        mime: json['mime'] as String? ?? '',
+        codec: json['codec'] as String? ?? '',
+        bitrate: (json['bitrate'] as num?)?.toInt() ?? 0,
+        durationMs: (json['duration_ms'] as num?)?.toInt(),
+        contentLength: (json['content_length'] as num?)?.toInt(),
+        loudnessDb: (json['loudness_db'] as num?)?.toDouble(),
+        userAgent: json['user_agent'] as String? ?? '',
+      );
+}
+
 List<Artist> _artistsFromJson(Object? value) {
   if (value is! List) return const [];
   return value
@@ -182,7 +222,8 @@ class YtMusic implements ffi.Finalizable {
   }
 
   /// The native library version string.
-  static String get version => native.ytm_version().toDartString();
+  static String get version =>
+      native.ytm_version().cast<pkgffi.Utf8>().toDartString();
 
   /// Creates a signed-out client.
   factory YtMusic.anonymous() {
@@ -197,7 +238,7 @@ class YtMusic implements ffi.Finalizable {
   factory YtMusic.withCookies(String cookies) {
     final ptr = cookies.toNativeUtf8();
     try {
-      final handle = native.ytm_with_cookies_create(ptr);
+      final handle = native.ytm_with_cookies_create(ptr.cast<ffi.Uint8>());
       if (handle == ffi.nullptr) {
         throw YtMusicException('failed to create client from cookies');
       }
@@ -211,7 +252,7 @@ class YtMusic implements ffi.Finalizable {
   String get lastError {
     final ptr = native.ytm_last_error(_handle);
     try {
-      return ptr.toDartString();
+      return ptr.cast<pkgffi.Utf8>().toDartString();
     } finally {
       native.ytm_free_str(ptr);
     }
@@ -229,17 +270,47 @@ class YtMusic implements ffi.Finalizable {
   List<Playlist> searchPlaylists(String query) =>
       _search(query, native.ytm_search_playlists, Playlist.fromJson);
 
+  /// Resolves the best audio stream for [videoId].
+  ///
+  /// Throws a [YtMusicException] carrying the native last-error text when
+  /// no stream could be resolved.
+  AudioStreamInfo bestAudio(String videoId) {
+    _ensureOpen();
+    final idPtr = videoId.toNativeUtf8();
+    ffi.Pointer<ffi.Uint8> result;
+    try {
+      result = native.ytm_best_audio(_handle, idPtr.cast<ffi.Uint8>());
+    } finally {
+      pkgffi.calloc.free(idPtr);
+    }
+    if (result == ffi.nullptr) {
+      final error = lastError;
+      throw YtMusicException(
+        error.isEmpty ? 'best audio resolution failed' : error,
+      );
+    }
+    try {
+      final decoded = jsonDecode(result.cast<pkgffi.Utf8>().toDartString());
+      if (decoded is! Map<String, dynamic>) {
+        throw YtMusicException('unexpected best audio response shape');
+      }
+      return AudioStreamInfo.fromJson(decoded);
+    } finally {
+      native.ytm_free_str(result);
+    }
+  }
+
   List<T> _search<T>(
     String query,
-    ffi.Pointer<pkgffi.Utf8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<pkgffi.Utf8>)
+    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>)
     fn,
     T Function(Map<String, dynamic>) fromJson,
   ) {
     _ensureOpen();
     final queryPtr = query.toNativeUtf8();
-    ffi.Pointer<pkgffi.Utf8> result;
+    ffi.Pointer<ffi.Uint8> result;
     try {
-      result = fn(_handle, queryPtr);
+      result = fn(_handle, queryPtr.cast<ffi.Uint8>());
     } finally {
       pkgffi.calloc.free(queryPtr);
     }
@@ -248,7 +319,7 @@ class YtMusic implements ffi.Finalizable {
       throw YtMusicException(error.isEmpty ? 'search failed' : error);
     }
     try {
-      final decoded = jsonDecode(result.toDartString());
+      final decoded = jsonDecode(result.cast<pkgffi.Utf8>().toDartString());
       if (decoded is! List) {
         throw YtMusicException('unexpected search response shape');
       }

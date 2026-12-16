@@ -56,7 +56,7 @@ pub const Playability = struct {
 
 const Choice = union(enum) {
     itag: u32,
-    premium,
+    premium: void,
     within: ?u32,
 };
 

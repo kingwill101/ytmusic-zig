@@ -12,8 +12,8 @@ const Track = models.Track;
 const TrackKind = models.TrackKind;
 
 pub const GetResult = union(enum) {
-    miss,
-    absent,
+    miss: void,
+    absent: void,
     present: Track,
 };
 

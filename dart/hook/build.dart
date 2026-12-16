@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> arguments) async {
   await build(arguments, (input, output) async {
+    if (!input.config.buildCodeAssets) return;
     final code = input.config.code;
     final extraArguments = <String>[
       '-Dlinkage=${switch (code.linkModePreference) {

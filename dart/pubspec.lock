@@ -197,10 +197,10 @@ packages:
     dependency: "direct main"
     description:
       name: native_toolchain_zig
-      sha256: bbca4d3a1803a709d968bf66e779c93e94bf45313673a690b8b357ed18afcfb2
+      sha256: "9a3fecb9e54a2876310293a23d57b28441bacce82df7d52388edd721c776a8a7"
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.0"
+    version: "0.3.0"
   package_config:
     dependency: transitive
     description:

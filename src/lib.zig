@@ -37,6 +37,7 @@ comptime {
     _ = capi.ytm_search_songs;
     _ = capi.ytm_search_albums;
     _ = capi.ytm_search_playlists;
+    _ = capi.ytm_best_audio;
 }
 
 test {
