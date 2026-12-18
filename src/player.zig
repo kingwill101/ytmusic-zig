@@ -159,6 +159,7 @@ const Ciphered = struct {
     fn intoFormat(self: *const Ciphered, alloc: Allocator, url: []const u8, client_kind: Client) Allocator.Error!models.AudioFormat {
         return .{
             .itag = self.itag,
+            .from_client = client_kind,
             .url = try alloc.dupe(u8, url),
             .mime = try alloc.dupe(u8, self.mime),
             .codec = try alloc.dupe(u8, self.codec),
@@ -195,6 +196,7 @@ pub fn audioFormat(alloc: Allocator, format: *const Value, client_kind: Client) 
     const length_text = nav.strField(format, "contentLength");
     return .{
         .itag = @intCast(itag64),
+        .from_client = client_kind,
         .url = alloc.dupe(u8, url) catch return null,
         .mime = alloc.dupe(u8, mime) catch return null,
         .codec = codecOf(mime, alloc) catch return null,
@@ -1206,8 +1208,8 @@ test "parses direct format" {
 
 test "prefers aac" {
     const formats = [_]models.AudioFormat{
-        .{ .itag = 251, .url = "opus", .mime = "audio/webm; codecs=\"opus\"", .codec = "opus", .bitrate = 160_000, .duration_ms = null, .content_length = null, .loudness_db = null, .user_agent = "" },
-        .{ .itag = 140, .url = "aac", .mime = "audio/mp4; codecs=\"mp4a.40.2\"", .codec = "mp4a.40.2", .bitrate = 130_000, .duration_ms = null, .content_length = null, .loudness_db = null, .user_agent = "" },
+        .{ .itag = 251, .from_client = .music, .url = "opus", .mime = "audio/webm; codecs=\"opus\"", .codec = "opus", .bitrate = 160_000, .duration_ms = null, .content_length = null, .loudness_db = null, .user_agent = "" },
+        .{ .itag = 140, .from_client = .music, .url = "aac", .mime = "audio/mp4; codecs=\"mp4a.40.2\"", .codec = "mp4a.40.2", .bitrate = 130_000, .duration_ms = null, .content_length = null, .loudness_db = null, .user_agent = "" },
     };
     try std.testing.expectEqual(@as(u32, 140), formats[chooseAudio(&formats, null).?].itag);
     // Ceiling below both AAC bitrates still takes the lowest AAC.
@@ -1230,7 +1232,7 @@ test "parses ciphered format" {
 
 test "sets query params in place and appends" {
     const alloc = std.testing.allocator;
-    const out = try setQueryParams(alloc, "https://x/y?a=1&n=old&b=2", &.{.{ "n", "new" }, .{ "pot", "tok" }});
+    const out = try setQueryParams(alloc, "https://x/y?a=1&n=old&b=2", &.{ .{ "n", "new" }, .{ "pot", "tok" } });
     defer alloc.free(out);
     try std.testing.expectEqualStrings("https://x/y?a=1&n=new&b=2&pot=tok", out);
 }

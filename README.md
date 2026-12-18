@@ -59,7 +59,11 @@ through the C ABI in `src/capi.zig`. Its build hook
 whose `build.zig` forwards the hook's target/linkage/SDK options
 to it. `dart/lib/ytmusic.dart` is the typed Dart API
 (`YtMusic.anonymous()` / `YtMusic.withCookies(...)`, `searchSongs`,
-`searchAlbums`, `searchPlaylists`).
+`searchAlbums`, `searchPlaylists`, `bestAudio`, and
+`renewedAudio(videoId, itag, fromClient)`). Keep the same client open between
+audio resolution and renewal so its cookies and selected client strategy are
+preserved. Renewals that require a minted proof-of-origin token still need a
+host minter; the Dart binding does not configure one yet.
 
 ```sh
 cd dart

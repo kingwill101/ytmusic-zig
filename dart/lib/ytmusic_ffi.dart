@@ -61,3 +61,6 @@ external ffi.Pointer<ffi.Uint8> ytm_search_playlists(ffi.Pointer<ffi.Void> handl
 
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>)>(symbol: 'ytm_best_audio')
 external ffi.Pointer<ffi.Uint8> ytm_best_audio(ffi.Pointer<ffi.Void> handle, ffi.Pointer<ffi.Uint8> video_id);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint32)>(symbol: 'ytm_renewed_audio')
+external ffi.Pointer<ffi.Uint8> ytm_renewed_audio(ffi.Pointer<ffi.Void> handle, ffi.Pointer<ffi.Uint8> video_id, int itag, int from_client);

@@ -3,6 +3,7 @@
 //! `duration_ms: ?u64` (milliseconds, JSON key `duration`).
 
 const std = @import("std");
+const context = @import("context.zig");
 const nav = @import("nav.zig");
 
 pub const Allocator = std.mem.Allocator;
@@ -332,6 +333,8 @@ pub const Identity = struct {
 
 pub const AudioFormat = struct {
     itag: u32,
+    /// Client strategy to pass back to `renewedAudio(from)`.
+    from_client: context.Client,
     url: []const u8,
     mime: []const u8,
     codec: []const u8,
@@ -432,4 +435,3 @@ test "best thumbnail picks widest" {
     try std.testing.expectEqualStrings("b", bestThumbnail(&thumbs).?.url);
     try std.testing.expect(bestThumbnail(&.{}) == null);
 }
-

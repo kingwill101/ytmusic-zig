@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const client = @import("client.zig");
+const context = @import("context.zig");
 const nav = @import("nav.zig");
 const player = @import("player.zig");
 const search = @import("search.zig");
@@ -48,7 +49,7 @@ fn valueJson(a: Allocator, value: Value) Allocator.Error![]u8 {
     return buf.toOwnedSlice(a);
 }
 
-pub export fn ytm_version() [*:0] const u8 {
+pub export fn ytm_version() [*:0]const u8 {
     return "ytmusic-zig 0.1.0";
 }
 
@@ -126,16 +127,12 @@ pub export fn ytm_search_playlists(handle: *client.YtMusic, query: [*:0]const u8
 }
 
 /// Resolves the best audio format for a video; returns a JSON object
-/// (models.AudioFormat fields: itag, url, mime, codec, bitrate,
-/// duration_ms, content_length, loudness_db, user_agent), or null on
+/// (models.AudioFormat fields including from_client), or null on
 /// failure (see ytm_last_error). Caller frees with `ytm_free_str`.
-pub export fn ytm_best_audio(handle: *client.YtMusic, video_id: [*:0]const u8) ?[*:0]u8 {
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const format = player.bestAudio(handle, a, std.mem.span(video_id)) catch return null;
+fn audioToJson(a: Allocator, format: anytype) ?[*:0]u8 {
     var obj = nav.makeObj(a) catch return null;
     nav.setU64(a, &obj, "itag", format.itag) catch return null;
+    nav.setU64(a, &obj, "from_client", format.from_client.renewalId()) catch return null;
     nav.setStr(a, &obj, "url", format.url) catch return null;
     nav.setStr(a, &obj, "mime", format.mime) catch return null;
     nav.setStr(a, &obj, "codec", format.codec) catch return null;
@@ -146,6 +143,34 @@ pub export fn ytm_best_audio(handle: *client.YtMusic, video_id: [*:0]const u8) ?
     nav.setStr(a, &obj, "user_agent", format.user_agent) catch return null;
     const json = valueJson(a, .{ .object = obj }) catch return null;
     return dupeZ(json) catch return null;
+}
+
+pub export fn ytm_best_audio(handle: *client.YtMusic, video_id: [*:0]const u8) ?[*:0]u8 {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const format = player.bestAudio(handle, a, std.mem.span(video_id)) catch return null;
+    return audioToJson(a, format);
+}
+
+/// Renews an expired audio URL while preserving the original video, itag,
+/// and client strategy. `from_client` is returned by `ytm_best_audio`;
+/// it is not YouTube's public client id.
+pub export fn ytm_renewed_audio(
+    handle: *client.YtMusic,
+    video_id: [*:0]const u8,
+    itag: u32,
+    from_client: u32,
+) ?[*:0]u8 {
+    const from = context.Client.fromRenewalId(from_client) orelse {
+        handle.setLastError("unknown renewal client id: {d}", .{from_client});
+        return null;
+    };
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const format = player.renewedAudio(handle, a, std.mem.span(video_id), itag, from) catch return null;
+    return audioToJson(a, format);
 }
 
 test "capi version and handle lifecycle" {
