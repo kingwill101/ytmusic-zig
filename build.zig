@@ -201,6 +201,12 @@ pub fn build(b: *std.Build) void {
             .root_module = mod,
             .use_llvm = true,
         });
+        // NDK Clang lacks some quad-precision helpers emitted by Zig
+        // (including roundq) on ARMv7 and x86_64.
+        switch (target.result.cpu.arch) {
+            .arm, .x86_64 => lib.bundle_compiler_rt = true,
+            else => {},
+        }
         const sr = ndk_sysroot.?;
         const clang = b.pathJoin(&.{ sr, "..", "bin", "clang" });
         const clang_target = blk: {
