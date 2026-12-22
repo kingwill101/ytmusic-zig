@@ -1,0 +1,40 @@
+# Bundled-binaries manifest (native_prebuilt 0.6): the compiled Zig
+# libraries ship inside the package under binary/<target>/ instead of
+# being fetched from GitHub releases. Regenerate them with:
+#   dart run native_prebuilt bundle
+# iOS is intentionally not listed: it needs a Mac/Xcode host, so it
+# always builds from source via the recipe below (static linkage).
+schema: 2
+package: ytmusic
+asset_name: ytmusic_ffi.dart
+library_stem: ytmusic
+source: {type: local, paths: ['.']}
+artifacts:
+  - linux-x64
+  - linux-arm64
+  - windows-x64
+  - windows-arm64
+  - macos-x64
+  - macos-arm64
+  - android-arm64
+  - android-arm
+  - android-x64
+variables:
+  # hook.link_mode renders as 'static' or 'bundled' (code_assets LinkMode).
+  linkage: "{% if hook.link_mode == 'static' %}static{% else %}dynamic{% endif %}"
+build:
+  recipes:
+    - target: {}
+      steps:
+        - id: compile
+          type: command
+          working_directory: zig
+          commands:
+            - [zig, build, "-Dtarget={{ target.zig_target }}", "-Doptimize=ReleaseFast", "-Dlinkage={{ variables.linkage }}", "-Dstrip=true"]
+        - id: export
+          type: export_artifact
+          needs: [compile]
+          artifact: ytmusic
+          kind: dynamic_library
+          # Zig installs Windows DLLs to bin/; lib/ is the import library.
+          primary: "zig/zig-out/{% if target.is_windows %}bin{% else %}lib{% endif %}/{{ library.name }}"
