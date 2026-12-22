@@ -61,6 +61,7 @@ fn libModule(
         mod.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sr, "usr/lib" }) });
     }
     if (target.query.abi == .android or target.query.abi == .androideabi) {
+        mod.addCSourceFile(.{ .file = b.path("src/android_signals.c") });
         if (ndk_sysroot) |sr| {
             const arch_dir = blk: {
                 const a = target.query.cpu_arch orelse break :blk null;
@@ -219,7 +220,7 @@ pub fn build(b: *std.Build) void {
             };
         };
         const out_path = b.getInstallPath(.lib, "libytmusic.so");
-        const clang_script = b.fmt("mkdir -p \"$0\" && exec \"$1\" --sysroot=\"$2\" --target={s} -shared -o \"$3\" -Wl,--whole-archive \"$4\" -Wl,--no-whole-archive -lm -Wl,--no-undefined", .{clang_target});
+        const clang_script = b.fmt("mkdir -p \"$0\" && exec \"$1\" --sysroot=\"$2\" --target={s} -shared -o \"$3\" -Wl,--whole-archive \"$4\" -Wl,--no-whole-archive -lm -llog -Wl,--no-undefined", .{clang_target});
         const clang_cmd = b.addSystemCommand(&.{ "sh", "-c", clang_script, b.getInstallPath(.lib, "."), clang, sr, out_path });
         clang_cmd.addFileArg(lib.getEmittedBin());
         b.getInstallStep().dependOn(&clang_cmd.step);

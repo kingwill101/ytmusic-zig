@@ -89,6 +89,24 @@ pub const HttpResponse = struct {
     body: []u8,
 };
 
+// Keep request URLs, headers and response bodies out of diagnostics.
+extern fn __android_log_write(priority: c_int, tag: [*:0]const u8, text: [*:0]const u8) c_int;
+
+fn reportFailure(comptime stage: []const u8, err: anyerror) void {
+    if (comptime @import("builtin").abi.isAndroid()) {
+        var buf: [160]u8 = undefined;
+        const msg = std.fmt.bufPrintZ(&buf, "stage={s} error={s}", .{ stage, @errorName(err) }) catch return;
+        _ = __android_log_write(5, "ytmusic-zig", msg);
+    } else {
+        std.log.warn("ytmusic stage={s} error={s}", .{ stage, @errorName(err) });
+    }
+}
+
+fn requestFailure(comptime stage: []const u8, err: anyerror) Error {
+    reportFailure(stage, err);
+    return error.Failed;
+}
+
 /// One HTTP request/response round trip on an `std.http.Client`, headers
 /// collected before the body stream invalidates them. All transport and
 /// protocol failures collapse to `error.Failed` (Rust's anyhow context
@@ -97,26 +115,26 @@ pub fn doRequest(alloc: Allocator, client: *std.http.Client, method: std.http.Me
     if (comptime host_fetch_enabled) {
         return hostFetchRequest(alloc, method, url, headers, payload);
     }
-    const uri = std.Uri.parse(url) catch return error.Failed;
+    const uri = std.Uri.parse(url) catch |err| return requestFailure("uri", err);
     var req = client.request(method, uri, .{
         .extra_headers = headers,
         .redirect_behavior = if (method == .GET) @enumFromInt(3) else .unhandled,
-    }) catch return error.Failed;
+    }) catch |err| return requestFailure("connect", err);
     defer req.deinit();
 
     if (payload) |body_bytes| {
         req.transfer_encoding = .{ .content_length = body_bytes.len };
-        var body = req.sendBodyUnflushed(&.{}) catch return error.Failed;
-        body.writer.writeAll(body_bytes) catch return error.Failed;
-        body.end() catch return error.Failed;
-        if (req.connection) |conn| conn.flush() catch return error.Failed;
+        var body = req.sendBodyUnflushed(&.{}) catch |err| return requestFailure("send", err);
+        body.writer.writeAll(body_bytes) catch |err| return requestFailure("write", err);
+        body.end() catch |err| return requestFailure("end", err);
+        if (req.connection) |conn| conn.flush() catch |err| return requestFailure("flush", err);
     } else {
-        req.sendBodiless() catch return error.Failed;
+        req.sendBodiless() catch |err| return requestFailure("send_get", err);
     }
 
     const redirect_buffer: []u8 = if (method == .GET) try alloc.alloc(u8, 8192) else &.{};
     defer if (method == .GET) alloc.free(redirect_buffer);
-    var response = req.receiveHead(redirect_buffer) catch return error.Failed;
+    var response = req.receiveHead(redirect_buffer) catch |err| return requestFailure("headers", err);
     const status = response.head.status;
     const encoding = response.head.content_encoding;
 
@@ -151,7 +169,7 @@ pub fn doRequest(alloc: Allocator, client: *std.http.Client, method: std.http.Me
     const reader = response.readerDecompressing(&transfer_buffer, &decompress, decompress_buffer);
     var aw = std.Io.Writer.Allocating.init(alloc);
     errdefer aw.deinit();
-    _ = reader.streamRemaining(&aw.writer) catch return error.Failed;
+    _ = reader.streamRemaining(&aw.writer) catch |err| return requestFailure("body", err);
     const body = try aw.toOwnedSlice();
     return .{ .status = status, .headers = collected_slice, .body = body };
 }
@@ -1496,12 +1514,14 @@ fn runSolverStart(self: *YtMusic) void {
     var detail: ?deobf.Unreadable = null;
     const http = httpGet(self);
     const script = deobf.fetch(self.io, alloc, &http, self.player_cache, if (known_copy) |*k| k else null, &detail) catch |err| {
+        reportFailure("solver_fetch", err);
         settleSolver(self, null, if (err == error.Unreadable) detail else null);
         return;
     };
     const started_solver = deobf.Solver.start(alloc, self.io, script, self.player_cache, &detail) catch |err| {
         alloc.free(script.id);
         alloc.free(script.code);
+        reportFailure("solver_start", err);
         settleSolver(self, null, if (err == error.Unreadable) detail else null);
         return;
     };

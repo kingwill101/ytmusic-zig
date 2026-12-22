@@ -34,7 +34,7 @@ Future<void> main(List<String> arguments) async {
       optimization: Optimization.releaseFast,
       extraArguments: extraArguments,
     ).run(input: input, output: output);
-    addYtmusicSourceDependencies(output.dependencies);
+    addYtmusicSourceDependencies(input.packageRoot, output.dependencies);
   });
 }
 
@@ -43,9 +43,12 @@ Future<void> main(List<String> arguments) async {
 /// dependency tracking (which only sees zig/'s zon `paths`) would
 /// miss edits to the ytmusic sources. Register them explicitly so
 /// the hook reruns when they change.
-void addYtmusicSourceDependencies(HookOutputDependenciesBuilder dependencies) {
-  // hook/build.dart -> dart/ -> repo root.
-  final repoRoot = File(Platform.script.toFilePath()).parent.parent.parent;
+void addYtmusicSourceDependencies(
+  Uri packageRoot,
+  HookOutputDependenciesBuilder dependencies,
+) {
+  // Platform.script points to the compiled hook under .dart_tool.
+  final repoRoot = Directory.fromUri(packageRoot).parent;
   for (final rel in ['src', 'assets', 'vendor/quickjs']) {
     final dir = Directory(p.join(repoRoot.path, rel));
     if (!dir.existsSync()) continue;

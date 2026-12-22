@@ -18,21 +18,40 @@ const search = @import("search.zig");
 const Allocator = std.mem.Allocator;
 const Value = nav.Value;
 
+var shared_io: std.Io = undefined;
+var android_vtable: std.Io.VTable = undefined;
 var threaded: std.Io.Threaded = undefined;
 /// 0 = uninitialized, 1 = initializing, 2 = ready.
 var threaded_state: std.atomic.Value(u8) = .init(0);
 
+extern fn ytm_android_prepare_signals() c_int;
+
 fn io() std.Io {
-    if (threaded_state.load(.acquire) == 2) return threaded.io();
-    if (threaded_state.cmpxchgWeak(0, 1, .acq_rel, .acquire) == null) {
-        // Infallible; degrades to single-threaded on wasm targets
-        // where `builtin.single_threaded` holds.
-        threaded = .init(std.heap.page_allocator, .{});
+    if (threaded_state.load(.acquire) == 2) return shared_io;
+    if (threaded_state.cmpxchgStrong(0, 1, .acq_rel, .acquire) == null) {
+        if (comptime @import("builtin").abi.isAndroid()) {
+            // Threaded.init unconditionally changes process signal dispositions.
+            // Start with its signal-free initializer and enable worker threads
+            // only when Bionic can safely handle syscall cancellation.
+            threaded = .init_single_threaded;
+            threaded.allocator = std.heap.page_allocator;
+            if (ytm_android_prepare_signals() == 0) {
+                threaded.async_limit = .limited(@max(1, (std.Thread.getCpuCount() catch 2) -| 1));
+                threaded.concurrent_limit = .unlimited;
+            }
+            shared_io = threaded.io();
+            android_vtable = shared_io.vtable.*;
+            android_vtable.netLookup = @import("android_dns.zig").lookup;
+            shared_io.vtable = &android_vtable;
+        } else {
+            threaded = .init(std.heap.page_allocator, .{});
+            shared_io = threaded.io();
+        }
         threaded_state.store(2, .release);
     } else {
         while (threaded_state.load(.acquire) != 2) std.Thread.yield() catch {};
     }
-    return threaded.io();
+    return shared_io;
 }
 
 fn dupeZ(text: []const u8) Allocator.Error![*:0]u8 {
