@@ -48,7 +48,7 @@ fn libModule(
         },
         .flags = c_flags,
     });
-    // libm is part of libc on Android/musl/Apple targets; only link it separately on glibc.
+    // Android links libm at the final NDK Clang step, after the static archive.
     const is_apple = blk: {
         const tag = target.query.os_tag orelse break :blk false;
         break :blk tag == .ios or tag == .macos or tag == .tvos or tag == .watchos or tag == .visionos or tag == .maccatalyst or tag == .driverkit;
@@ -201,6 +201,12 @@ pub fn build(b: *std.Build) void {
             .root_module = mod,
             .use_llvm = true,
         });
+        // NDK Clang lacks some quad-precision helpers emitted by Zig
+        // (including roundq) on ARMv7 and x86_64.
+        switch (target.result.cpu.arch) {
+            .arm, .x86_64 => lib.bundle_compiler_rt = true,
+            else => {},
+        }
         const sr = ndk_sysroot.?;
         const clang = b.pathJoin(&.{ sr, "..", "bin", "clang" });
         const clang_target = blk: {
@@ -213,7 +219,7 @@ pub fn build(b: *std.Build) void {
             };
         };
         const out_path = b.getInstallPath(.lib, "libytmusic.so");
-        const clang_script = b.fmt("mkdir -p \"$0\" && exec \"$1\" --sysroot=\"$2\" --target={s} -shared -o \"$3\" -Wl,--whole-archive \"$4\" -Wl,--no-whole-archive", .{clang_target});
+        const clang_script = b.fmt("mkdir -p \"$0\" && exec \"$1\" --sysroot=\"$2\" --target={s} -shared -o \"$3\" -Wl,--whole-archive \"$4\" -Wl,--no-whole-archive -lm -Wl,--no-undefined", .{clang_target});
         const clang_cmd = b.addSystemCommand(&.{ "sh", "-c", clang_script, b.getInstallPath(.lib, "."), clang, sr, out_path });
         clang_cmd.addFileArg(lib.getEmittedBin());
         b.getInstallStep().dependOn(&clang_cmd.step);
