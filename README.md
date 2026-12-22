@@ -53,13 +53,21 @@ vendored bundle in `assets/ca-certificates.pem`.
 
 The `dart/` directory is a Dart package wrapping the Zig library
 through the C ABI in `src/capi.zig`. Its build hook
-(`dart/hook/build.dart`) uses `native_toolchain_zig` with
-`zigDir: 'zig'`: `dart/zig/` is a thin wrapper project whose
-`build.zig.zon` depends on this repo's ytmusic package by path and
-whose `build.zig` forwards the hook's target/linkage/SDK options
+(`dart/hook/build.dart`) uses `native_prebuilt` with
+`bundledDirectory: 'binary'`: prebuilt libraries for nine targets
+live in `dart/binary/<target>/` (regenerate with
+`dart run native_prebuilt bundle` from `dart/`), and targets
+without a bundle (e.g. iOS) build from source via the recipe in
+`dart/native_prebuilt.yaml`. `dart/zig/` is a thin wrapper project
+whose `build.zig.zon` depends on this repo's ytmusic package by
+path and whose `build.zig` forwards the target/linkage/SDK options
 to it. `dart/lib/ytmusic.dart` is the typed Dart API
 (`YtMusic.anonymous()` / `YtMusic.withCookies(...)`, `searchSongs`,
-`searchAlbums`, `searchPlaylists`).
+`searchAlbums`, `searchPlaylists`, `bestAudio`, and
+`renewedAudio(videoId, itag, fromClient)`). Keep the same client open between
+audio resolution and renewal so its cookies and selected client strategy are
+preserved. Renewals that require a minted proof-of-origin token still need a
+host minter; the Dart binding does not configure one yet.
 
 ```sh
 cd dart

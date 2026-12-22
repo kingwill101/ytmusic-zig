@@ -18,7 +18,7 @@
 //     --output lib/ytmusic_ffi.dart \
 //     --root-source-file ffi_root.zig --link-libc
 
-pub export fn ytm_version() [*:0] const u8 {
+pub export fn ytm_version() [*:0]const u8 {
     unreachable;
 }
 
@@ -63,5 +63,14 @@ pub export fn ytm_search_playlists(handle: *anyopaque, query: [*:0]const u8) [*:
 }
 
 pub export fn ytm_best_audio(handle: *anyopaque, video_id: [*:0]const u8) [*:0]u8 {
+    unreachable;
+}
+
+pub export fn ytm_renewed_audio(
+    handle: *anyopaque,
+    video_id: [*:0]const u8,
+    itag: u32,
+    from_client: u32,
+) [*:0]u8 {
     unreachable;
 }

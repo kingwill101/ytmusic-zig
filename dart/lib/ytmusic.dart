@@ -66,10 +66,8 @@ class Album {
   final int? year;
   final int? trackCount;
 
-  factory Album.fromTrackJson(Map<String, dynamic> json) => Album(
-    title: json['name'] as String? ?? '',
-    id: json['id'] as String?,
-  );
+  factory Album.fromTrackJson(Map<String, dynamic> json) =>
+      Album(title: json['name'] as String? ?? '', id: json['id'] as String?);
 
   factory Album.fromJson(Map<String, dynamic> json) => Album(
     title: json['title'] as String? ?? '',
@@ -168,6 +166,7 @@ class AudioStreamInfo {
     this.durationMs,
     this.contentLength,
     this.loudnessDb,
+    required this.fromClient,
     required this.userAgent,
   });
 
@@ -179,6 +178,10 @@ class AudioStreamInfo {
   final int? durationMs;
   final int? contentLength;
   final double? loudnessDb;
+
+  /// Opaque, stable native client strategy. Pass it unchanged to
+  /// [YtMusic.renewedAudio]; it is not YouTube's public client id.
+  final int fromClient;
   final String userAgent;
 
   factory AudioStreamInfo.fromJson(Map<String, dynamic> json) =>
@@ -191,8 +194,22 @@ class AudioStreamInfo {
         durationMs: (json['duration_ms'] as num?)?.toInt(),
         contentLength: (json['content_length'] as num?)?.toInt(),
         loudnessDb: (json['loudness_db'] as num?)?.toDouble(),
+        fromClient: (json['from_client'] as num?)?.toInt() ?? 0,
         userAgent: json['user_agent'] as String? ?? '',
       );
+
+  Map<String, Object?> toJson() => {
+    'itag': itag,
+    'from_client': fromClient,
+    'url': url,
+    'mime': mime,
+    'codec': codec,
+    'bitrate': bitrate,
+    'duration_ms': durationMs,
+    'content_length': contentLength,
+    'loudness_db': loudnessDb,
+    'user_agent': userAgent,
+  };
 }
 
 List<Artist> _artistsFromJson(Object? value) {
@@ -216,7 +233,9 @@ class YtMusic implements ffi.Finalizable {
   static final ffi.NativeFinalizer _finalizer = _createFinalizer();
 
   static ffi.NativeFinalizer _createFinalizer() {
-    final ffi.Pointer<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>
+    final ffi.Pointer<
+      ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>
+    >
     ptr = ffi.Native.addressOf(native.ytm_destroy);
     return ffi.NativeFinalizer(ptr.cast());
   }
@@ -289,10 +308,41 @@ class YtMusic implements ffi.Finalizable {
         error.isEmpty ? 'best audio resolution failed' : error,
       );
     }
+    return _decodeAudio(result, 'unexpected best audio response shape');
+  }
+
+  /// Renews an expired audio URL using the same video, itag, and client
+  /// strategy returned by [bestAudio]. The handle must remain open between
+  /// resolution and renewal so cookies and client state are preserved.
+  AudioStreamInfo renewedAudio(String videoId, int itag, int fromClient) {
+    _ensureOpen();
+    final idPtr = videoId.toNativeUtf8();
+    ffi.Pointer<ffi.Uint8> result;
+    try {
+      result = native.ytm_renewed_audio(
+        _handle,
+        idPtr.cast<ffi.Uint8>(),
+        itag,
+        fromClient,
+      );
+    } finally {
+      pkgffi.calloc.free(idPtr);
+    }
+    if (result == ffi.nullptr) {
+      final error = lastError;
+      throw YtMusicException(error.isEmpty ? 'audio renewal failed' : error);
+    }
+    return _decodeAudio(result, 'unexpected renewed audio response shape');
+  }
+
+  AudioStreamInfo _decodeAudio(
+    ffi.Pointer<ffi.Uint8> result,
+    String unexpectedShapeMessage,
+  ) {
     try {
       final decoded = jsonDecode(result.cast<pkgffi.Utf8>().toDartString());
       if (decoded is! Map<String, dynamic>) {
-        throw YtMusicException('unexpected best audio response shape');
+        throw YtMusicException(unexpectedShapeMessage);
       }
       return AudioStreamInfo.fromJson(decoded);
     } finally {
@@ -302,7 +352,10 @@ class YtMusic implements ffi.Finalizable {
 
   List<T> _search<T>(
     String query,
-    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>)
+    ffi.Pointer<ffi.Uint8> Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+    )
     fn,
     T Function(Map<String, dynamic>) fromJson,
   ) {

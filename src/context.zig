@@ -60,6 +60,34 @@ pub const Client = enum {
         };
     }
 
+    /// Stable identifier used by hosts to renew a stream with the same
+    /// client strategy. This is distinct from YouTube's client id, where
+    /// `tv` and `tv_samsung` both use 7.
+    pub fn renewalId(self: Client) u32 {
+        return switch (self) {
+            .music => 1,
+            .web => 2,
+            .tv => 3,
+            .vision_os => 4,
+            .tv_samsung => 5,
+            .ios_producer => 6,
+            .embedded => 7,
+        };
+    }
+
+    pub fn fromRenewalId(value: u32) ?Client {
+        return switch (value) {
+            1 => .music,
+            2 => .web,
+            3 => .tv,
+            4 => .vision_os,
+            5 => .tv_samsung,
+            6 => .ios_producer,
+            7 => .embedded,
+            else => null,
+        };
+    }
+
     pub fn userAgent(self: Client) []const u8 {
         return switch (self) {
             .music, .web => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -141,6 +169,15 @@ pub const Client = enum {
         return .{ .object = root };
     }
 };
+
+test "client renewal identifiers are stable and unambiguous" {
+    const clients = [_]Client{ .music, .web, .tv, .vision_os, .tv_samsung, .ios_producer, .embedded };
+    for (clients) |client| {
+        try std.testing.expectEqual(client, Client.fromRenewalId(client.renewalId()).?);
+    }
+    try std.testing.expectEqual(@as(?Client, null), Client.fromRenewalId(0));
+    try std.testing.expectEqual(@as(?Client, null), Client.fromRenewalId(8));
+}
 
 /// Fills `buf` with random bytes. Tries the OS CSPRNG via the `Io`
 /// interface (portable across Linux/Android/iOS/wasm); falls back to
